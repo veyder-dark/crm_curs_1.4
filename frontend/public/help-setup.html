@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Setup Help Screenshots</title>
+  <style>
+    body { font-family: monospace; padding: 20px; background: #f5f5f5; }
+    pre { white-space: pre-wrap; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h2>Загрузка демо-данных…</h2>
+  <pre id="log"></pre>
+  <script>
+    const log = (msg) => {
+      document.getElementById('log').textContent += msg + '\n';
+      console.log(msg);
+    };
+
+    const params = new URLSearchParams(location.search);
+    const target = params.get('target') || '/crm/dashboard';
+    log('Target: ' + target);
+
+    // ---------- Auth ----------
+    localStorage.setItem('upcrm-user-profile', JSON.stringify({
+      id: 'demo-user-1',
+      name: 'Иван Петров',
+      email: 'demo@upcrm.tech',
+      phone: '+7 495 123-45-67',
+      role: 'Администратор',
+      avatar: '',
+      passwordHash: 'hash_demo'
+    }));
+    log('✓ upcrm-user-profile');
+
+    // ---------- Theme ----------
+    localStorage.setItem('upcrm-theme', 'light');
+    document.documentElement.setAttribute('data-theme', 'light');
+    log('✓ upcrm-theme (light)');
+
+    // ---------- Company ----------
+    localStorage.setItem('upcrm-company-info', JSON.stringify({
+      name: 'ООО «ТехноСервис Плюс»',
+      companyType: 'ooo',
+      inn: '7712345678',
+      kpp: '771201001',
+      ogrn: '1027700132195',
+      ogrnip: '',
+      address: 'г. Москва, ул. Тверская, д. 15, офис 301',
+      phone: '+7 495 123-45-67',
+      email: 'info@technoservice.ru',
+      bankName: 'ПАО СБЕРБАНК',
+      bankBik: '044525225',
+      bankAccount: '40702810038000123456',
+      corrAccount: '30101810400000000225',
+      director: 'Петров И.В.',
+      accountant: 'Сидорова Е.А.',
+      taxSystem: 'osn',
+      logo: ''
+    }));
+    log('✓ upcrm-company-info');
+
+    // ---------- Clients ----------
+    const clients = [
+      { id: 1, company: 'ООО «Альфа-Логистик»', contactPerson: 'Смирнов А.Н.', inn: '7707123456', kpp: '770701001', phones: ['+7 495 111-22-33', '+7 916 222-33-44'], emails: ['info@alfa-log.ru'], address: 'г. Москва, Ленинский пр-т, д. 32', status: 'Активный', note: 'VIP-клиент', ltv: 458000, dealsCount: 12 },
+      { id: 2, company: 'ИП Сидоров', contactPerson: 'Сидоров В.П.', inn: '5032076247', kpp: '', phones: ['+7 916 333-44-55'], emails: ['sidorov@ip.ru'], address: 'Московская обл., г. Подольск, ул. Свердлова, 22', status: 'Активный', note: '', ltv: 125000, dealsCount: 5 },
+      { id: 3, company: 'ООО «Технологии Будущего»', contactPerson: 'Кузнецова М.И.', inn: '7723456789', kpp: '772301001', phones: ['+7 495 444-55-66'], emails: ['sales@tb-future.ru'], address: 'г. Москва, ул. Профсоюзная, д. 65', status: 'Активный', note: 'Промышленное оборудование', ltv: 892000, dealsCount: 18 },
+      { id: 4, company: 'ЗАО «Стройинвест»', contactPerson: 'Васильев Д.С.', inn: '7708987654', kpp: '770801001', phones: ['+7 495 777-88-99'], emails: ['office@stroyinvest.ru'], address: 'г. Москва, Кутузовский пр-т, д. 36', status: 'Новый', note: 'Перспективный клиент', ltv: 0, dealsCount: 0 },
+      { id: 5, company: 'ООО «МедТехника»', contactPerson: 'Иванова Т.Н.', inn: '7715654321', kpp: '771501001', phones: ['+7 495 222-11-00'], emails: ['t.ivanova@medtech.ru'], address: 'г. Москва, ул. Новослободская, д. 41', status: 'Активный', note: 'Регулярные поставки', ltv: 312000, dealsCount: 8 }
+    ];
+    localStorage.setItem('upcrm-clients', JSON.stringify(clients));
+    log('✓ upcrm-clients (' + clients.length + ')');
+
+    // ---------- Products ----------
+    const products = [
+      { id: 1, sku: 'NB-001', name: 'Ноутбук Lenovo ThinkPad X1', category: 'Компьютеры', price: 145000, unit: 'шт', description: 'Бизнес-ноутбук премиум-класса' },
+      { id: 2, sku: 'PRT-002', name: 'Принтер HP LaserJet Pro', category: 'Оргтехника', price: 32500, unit: 'шт', description: 'Лазерный принтер, чёрно-белая печать' },
+      { id: 3, sku: 'SRV-003', name: '[Услуга] Настройка сети', category: 'IT-услуги', price: 8500, unit: 'усл.', description: 'Настройка сетевого оборудования' },
+      { id: 4, sku: 'MNT-004', name: 'Монитор Dell 27" UltraSharp', category: 'Компьютеры', price: 48000, unit: 'шт', description: 'IPS-матрица, 2560×1440' },
+      { id: 5, sku: 'SRV-005', name: '[Услуга] Техническая поддержка', category: 'IT-услуги', price: 5000, unit: 'мес', description: 'Ежемесячное обслуживание' },
+      { id: 6, sku: 'ACC-006', name: 'USB-хаб 7-портов', category: 'Аксессуары', price: 2100, unit: 'шт', description: 'USB 3.0 с внешним питанием' },
+      { id: 7, sku: 'CBL-007', name: 'Кабель HDMI 2м', category: 'Аксессуары', price: 850, unit: 'шт', description: 'Высокоскоростной HDMI 2.1' },
+      { id: 8, sku: 'SRV-008', name: '[Услуга] Установка ПО', category: 'IT-услуги', price: 3500, unit: 'усл.', description: 'Установка и настройка программ' }
+    ];
+    localStorage.setItem('upcrm-products', JSON.stringify(products));
+    log('✓ upcrm-products (' + products.length + ')');
+
+    // ---------- Warehouse ----------
+    const warehouse = [
+      { id: 1, productId: 1, name: 'Ноутбук Lenovo ThinkPad X1', sku: 'NB-001', quantity: 12, price: 145000, avgPrice: 142500, warehouse: 'Основной' },
+      { id: 2, productId: 2, name: 'Принтер HP LaserJet Pro', sku: 'PRT-002', quantity: 8, price: 32500, avgPrice: 31800, warehouse: 'Основной' },
+      { id: 3, productId: 4, name: 'Монитор Dell 27" UltraSharp', sku: 'MNT-004', quantity: 15, price: 48000, avgPrice: 47500, warehouse: 'Основной' },
+      { id: 4, productId: 6, name: 'USB-хаб 7-портов', sku: 'ACC-006', quantity: 47, price: 2100, avgPrice: 2050, warehouse: 'Основной' },
+      { id: 5, productId: 7, name: 'Кабель HDMI 2м', sku: 'CBL-007', quantity: 3, price: 850, avgPrice: 820, warehouse: 'Основной' }
+    ];
+    localStorage.setItem('upcrm-warehouse', JSON.stringify(warehouse));
+    log('✓ upcrm-warehouse (' + warehouse.length + ')');
+
+    // ---------- Tasks ----------
+    const today = new Date();
+    const fmt = (d) => d.toISOString().split('T')[0];
+    const dayOffset = (n) => { const d = new Date(today); d.setDate(d.getDate() + n); return fmt(d); };
+    const tasks = [
+      { id: 1, title: 'Поставка оборудования для Альфа-Логистик', description: 'Замена парка ноутбуков в офисе', status: 'completed', priority: 'high', clientId: 1, clientName: 'ООО «Альфа-Логистик»', clientPhone: '+7 495 111-22-33', addresses: ['г. Москва, Ленинский пр-т, д. 32'], employeeId: 1, employeeName: 'Петров И.В.', dueDate: dayOffset(-5), warehouseId: null, warehouseName: '', services: [{ id: 3, name: 'Настройка сети', price: 8500 }], products: [{ id: 1, name: 'Ноутбук Lenovo ThinkPad X1', price: 145000, quantity: 5, serialNumbers: ['LN-X1-001', 'LN-X1-002', 'LN-X1-003', 'LN-X1-004', 'LN-X1-005'] }], createdDate: dayOffset(-15), archived: false },
+      { id: 2, title: 'Модернизация IT-инфраструктуры Технологии Будущего', description: 'Серверное оборудование и настройка', status: 'inProgress', priority: 'high', clientId: 3, clientName: 'ООО «Технологии Будущего»', clientPhone: '+7 495 444-55-66', addresses: ['г. Москва, ул. Профсоюзная, д. 65'], employeeId: 2, employeeName: 'Сидорова Е.А.', dueDate: dayOffset(2), warehouseId: null, warehouseName: '', services: [{ id: 5, name: 'Техническая поддержка', price: 5000 }, { id: 8, name: 'Установка ПО', price: 3500 }], products: [{ id: 2, name: 'Принтер HP LaserJet Pro', price: 32500, quantity: 3, serialNumbers: [] }, { id: 4, name: 'Монитор Dell 27" UltraSharp', price: 48000, quantity: 6, serialNumbers: [] }], createdDate: dayOffset(-7), archived: false },
+      { id: 3, title: 'Подключение офиса Стройинвест', description: 'Первичная настройка с нуля', status: 'new', priority: 'medium', clientId: 4, clientName: 'ЗАО «Стройинвест»', clientPhone: '+7 495 777-88-99', addresses: ['г. Москва, Кутузовский пр-т, д. 36'], employeeId: 1, employeeName: 'Петров И.В.', dueDate: dayOffset(5), warehouseId: null, warehouseName: '', services: [{ id: 3, name: 'Настройка сети', price: 8500 }], products: [{ id: 1, name: 'Ноутбук Lenovo ThinkPad X1', price: 145000, quantity: 3, serialNumbers: [] }], createdDate: dayOffset(-1), archived: false },
+      { id: 4, title: 'Замена комплектующих МедТехника', description: 'Поставка USB-хабов и кабелей', status: 'completed', priority: 'low', clientId: 5, clientName: 'ООО «МедТехника»', clientPhone: '+7 495 222-11-00', addresses: ['г. Москва, ул. Новослободская, д. 41'], employeeId: 3, employeeName: 'Кузнецов А.П.', dueDate: dayOffset(-2), warehouseId: null, warehouseName: '', services: [], products: [{ id: 6, name: 'USB-хаб 7-портов', price: 2100, quantity: 10, serialNumbers: [] }, { id: 7, name: 'Кабель HDMI 2м', price: 850, quantity: 20, serialNumbers: [] }], createdDate: dayOffset(-10), archived: false },
+      { id: 5, title: 'Техподдержка ИП Сидоров', description: 'Ежемесячное обслуживание', status: 'inProgress', priority: 'medium', clientId: 2, clientName: 'ИП Сидоров', clientPhone: '+7 916 333-44-55', addresses: ['Московская обл., г. Подольск, ул. Свердлова, 22'], employeeId: 2, employeeName: 'Сидорова Е.А.', dueDate: dayOffset(7), warehouseId: null, warehouseName: '', services: [{ id: 5, name: 'Техническая поддержка', price: 5000 }], products: [], createdDate: dayOffset(-3), archived: false },
+      { id: 6, title: 'Просроченная задача: ремонт сервера', description: 'Срочный ремонт', status: 'overdue', priority: 'high', clientId: 1, clientName: 'ООО «Альфа-Логистик»', clientPhone: '+7 495 111-22-33', addresses: ['г. Москва, Ленинский пр-т, д. 32'], employeeId: 1, employeeName: 'Петров И.В.', dueDate: dayOffset(-1), warehouseId: null, warehouseName: '', services: [{ id: 3, name: 'Настройка сети', price: 8500 }], products: [], createdDate: dayOffset(-5), archived: false },
+      { id: 7, title: 'Архивная задача: тестовый проект', description: 'Завершённый проект', status: 'completed', priority: 'low', clientId: 3, clientName: 'ООО «Технологии Будущего»', clientPhone: '+7 495 444-55-66', addresses: ['г. Москва, ул. Профсоюзная, д. 65'], employeeId: 1, employeeName: 'Петров И.В.', dueDate: dayOffset(-30), warehouseId: null, warehouseName: '', services: [], products: [], createdDate: dayOffset(-60), archived: true }
+    ];
+    localStorage.setItem('upcrm-tasks', JSON.stringify(tasks));
+    log('✓ upcrm-tasks (' + tasks.length + ')');
+
+    // ---------- Staff ----------
+    const staff = [
+      { id: 1, name: 'Петров Иван Васильевич', position: 'Старший инженер', department: 'IT', email: 'i.petrov@technoservice.ru', phone: '+7 916 100-00-01', status: 'active', hireDate: '2020-03-15', dealsCount: 24, revenue: 1450000, rating: 5 },
+      { id: 2, name: 'Сидорова Елена Александровна', position: 'Менеджер проектов', department: 'IT', email: 'e.sidorova@technoservice.ru', phone: '+7 916 100-00-02', status: 'active', hireDate: '2021-06-01', dealsCount: 18, revenue: 980000, rating: 4 },
+      { id: 3, name: 'Кузнецов Алексей Петрович', position: 'Технический специалист', department: 'IT', email: 'a.kuznetsov@technoservice.ru', phone: '+7 916 100-00-03', status: 'active', hireDate: '2022-09-12', dealsCount: 15, revenue: 720000, rating: 4 },
+      { id: 4, name: 'Морозов Дмитрий Сергеевич', position: 'Логист', department: 'Логистика', email: 'd.morozov@technoservice.ru', phone: '+7 916 100-00-04', status: 'active', hireDate: '2023-02-20', dealsCount: 8, revenue: 0, rating: 3 },
+      { id: 5, name: 'Новикова Ольга Игоревна', position: 'Бухгалтер', department: 'Финансы', email: 'o.novikova@technoservice.ru', phone: '+7 916 100-00-05', status: 'active', hireDate: '2019-11-08', dealsCount: 0, revenue: 0, rating: 5 }
+    ];
+    localStorage.setItem('upcrm-staff', JSON.stringify(staff));
+    log('✓ upcrm-staff (' + staff.length + ')');
+
+    // ---------- Invoices ----------
+    const companySnapshot = JSON.parse(localStorage.getItem('upcrm-company-info'));
+    const year = new Date().getFullYear();
+    const invoices = [
+      { id: 1, number: `СЧ-${year}-0001`, date: dayOffset(-15), clientId: 1, clientName: 'ООО «Альфа-Логистик»', clientInn: '7707123456', clientKpp: '770701001', clientAddress: 'г. Москва, Ленинский пр-т, д. 32', clientPhones: '+7 495 111-22-33', taskId: 1, taskTitle: 'Поставка оборудования', items: [{ name: '[Товар] Ноутбук Lenovo ThinkPad X1', quantity: 5, price: 145000, total: 725000 }, { name: '[Услуга] Настройка сети', quantity: 1, price: 8500, total: 8500 }], total: 733500, status: 'Оплачен', companySnapshot, archived: false },
+      { id: 2, number: `СЧ-${year}-0002`, date: dayOffset(-7), clientId: 3, clientName: 'ООО «Технологии Будущего»', clientInn: '7723456789', clientKpp: '772301001', clientAddress: 'г. Москва, ул. Профсоюзная, д. 65', clientPhones: '+7 495 444-55-66', taskId: 2, taskTitle: 'Модернизация IT', items: [{ name: '[Товар] Монитор Dell 27" UltraSharp', quantity: 6, price: 48000, total: 288000 }, { name: '[Товар] Принтер HP LaserJet Pro', quantity: 3, price: 32500, total: 97500 }], total: 385500, status: 'Выставлен', companySnapshot, archived: false },
+      { id: 3, number: `СЧ-${year}-0003`, date: dayOffset(-3), clientId: 5, clientName: 'ООО «МедТехника»', clientInn: '7715654321', clientKpp: '771501001', clientAddress: 'г. Москва, ул. Новослободская, д. 41', clientPhones: '+7 495 222-11-00', taskId: 4, taskTitle: 'Замена комплектующих', items: [{ name: '[Товар] USB-хаб 7-портов', quantity: 10, price: 2100, total: 21000 }, { name: '[Товар] Кабель HDMI 2м', quantity: 20, price: 850, total: 17000 }], total: 38000, status: 'Выставлен', companySnapshot, archived: false }
+    ];
+    localStorage.setItem('upcrm-invoices', JSON.stringify(invoices));
+    log('✓ upcrm-invoices (' + invoices.length + ')');
+
+    // ---------- UPDs ----------
+    const upds = [
+      { id: 1, number: `УПД-${year}-0001`, date: dayOffset(-14), status: 'Подписан', clientId: 1, clientName: 'ООО «Альфа-Логистик»', clientInn: '7707123456', clientKpp: '770701001', clientAddress: 'г. Москва, Ленинский пр-т, д. 32', clientPhones: '+7 495 111-22-33', baseInvoiceId: 1, baseInvoiceNumber: `СЧ-${year}-0001`, items: invoices[0].items, total: 733500, companySnapshot, archived: false }
+    ];
+    localStorage.setItem('upcrm-upds', JSON.stringify(upds));
+    log('✓ upcrm-upds (' + upds.length + ')');
+
+    // ---------- Acts ----------
+    const acts = [
+      { id: 1, number: `АКТ-${year}-0001`, date: dayOffset(-14), status: 'Подписан', clientId: 1, clientName: 'ООО «Альфа-Логистик»', clientInn: '7707123456', clientKpp: '770701001', clientAddress: 'г. Москва, Ленинский пр-т, д. 32', clientPhones: '+7 495 111-22-33', baseInvoiceId: 1, baseInvoiceNumber: `СЧ-${year}-0001`, services: [{ name: 'Настройка сети', quantity: 1, price: 8500, total: 8500 }], total: 8500, companySnapshot, archived: false }
+    ];
+    localStorage.setItem('upcrm-acts', JSON.stringify(acts));
+    log('✓ upcrm-acts (' + acts.length + ')');
+
+    log('Готово. Перенаправление…');
+    setTimeout(() => { location.href = target; }, 800);
+  </script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Тест усреднения цен</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #1a1a2e; color: #eee; }
+    h2 { color: #e2e8f0; }
+    pre { background: #16213e; padding: 12px; border-radius: 8px; max-height: 500px; overflow-y: auto; white-space: pre-wrap; font-size: 12px; }
+    .ok { color: #4ade80; }
+    .error { color: #f87171; }
+    .warn { color: #fbbf24; }
+    .info { color: #60a5fa; }
+    button { padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; margin: 5px; background: #3b82f6; color: white; }
+    button.run { background: #10b981; }
+    button.clear { background: #ef4444; }
+    .test-case { border: 1px solid #334; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <h2>Тест: Усреднение закупочных цен</h2>
+  <button class="run" onclick="runTests()">Запустить тесты</button>
+  <button class="clear" onclick="clearResults()">Очистить</button>
+  <pre id="log"></pre>
+
+  <script>
+    const log = document.getElementById('log');
+    function println(msg, cls) {
+      const line = document.createElement('div');
+      line.textContent = msg;
+      if (cls) line.style.color = {ok:'#4ade80',warn:'#fbbf24',error:'#f87171',info:'#60a5fa'}[cls] || '#eee';
+      log.appendChild(line);
+    }
+    function clearResults() { log.innerHTML = ''; }
+
+    function simulateAveraging(existingQty, existingPrice, newQty, newInvoicePrice) {
+      const oldPrice = existingPrice;
+      const totalQty = existingQty + newQty;
+      const avgPrice = totalQty > 0 ? Math.round((existingQty * oldPrice + newQty * newInvoicePrice) / totalQty) : newInvoicePrice;
+      return { avgPrice, totalQty, lastPurchasePrice: oldPrice };
+    }
+
+    function runTests() {
+      clearResults();
+      println('=== Тесты усреднения цен ===\n', 'info');
+
+      let passed = 0, failed = 0;
+
+      // Test 1: First purchase - no existing item
+      println('Тест 1: Первый приход товара (новый товар на складе)', 'warn');
+      {
+        const result = simulateAveraging(0, 0, 10, 100);
+        const expectedPrice = 100;
+        const ok = result.avgPrice === expectedPrice && result.totalQty === 10;
+        println('  Input: existingQty=0, existingPrice=0, newQty=10, invoicePrice=100', 'info');
+        println('  Expected: avgPrice=100, totalQty=10', 'info');
+        println('  Got: avgPrice=' + result.avgPrice + ', totalQty=' + result.totalQty + (ok ? ' ✓ PASS' : ' ✗ FAIL'), ok ? 'ok' : 'error');
+        ok ? passed++ : failed++;
+      }
+
+      // Test 2: Second purchase - averaging
+      println('\nТест 2: Второй приход по новой цене (усреднение)', 'warn');
+      {
+        // First purchase: 10 units at 100₽
+        // Now: 10 units existing at 100₽, new purchase 10 units at 200₽
+        const result = simulateAveraging(10, 100, 10, 200);
+        const expectedPrice = 150; // (10*100 + 10*200) / 20 = 150
+        const ok = result.avgPrice === expectedPrice && result.totalQty === 20 && result.lastPurchasePrice === 100;
+        println('  Input: existingQty=10, existingPrice=100, newQty=10, invoicePrice=200', 'info');
+        println('  Expected: avgPrice=150, totalQty=20, lastPurchasePrice=100', 'info');
+        println('  Got: avgPrice=' + result.avgPrice + ', totalQty=' + result.totalQty + ', lastPurchasePrice=' + result.lastPurchasePrice + (ok ? ' ✓ PASS' : ' ✗ FAIL'), ok ? 'ok' : 'error');
+        ok ? passed++ : failed++;
+      }
+
+      // Test 3: Third purchase - more units at higher price
+      println('\nТест 3: Третий приход (больше по количеству, дороже)', 'warn');
+      {
+        // After 2 purchases: 20 units at 150₽ avg
+        // Now: 20 existing at 150₽ avg, new purchase 30 units at 180₽
+        const result = simulateAveraging(20, 150, 30, 180);
+        const expectedPrice = Math.round((20 * 150 + 30 * 180) / 50); // 8700/50 = 174
+        const ok = result.avgPrice === expectedPrice && result.totalQty === 50 && result.lastPurchasePrice === 150;
+        println('  Input: existingQty=20, existingPrice=150, newQty=30, invoicePrice=180', 'info');
+        println('  Expected: avgPrice=' + expectedPrice + ', totalQty=50', 'info');
+        println('  Got: avgPrice=' + result.avgPrice + ', totalQty=' + result.totalQty + (ok ? ' ✓ PASS' : ' ✗ FAIL'), ok ? 'ok' : 'error');
+        ok ? passed++ : failed++;
+      }
+
+      // Test 4: Small quantity purchase should have minimal effect
+      println('\nТест 4: Маленькая закупка при большом остатке', 'warn');
+      {
+        // Big stock: 100 units at 200₽, small purchase: 5 units at 300₽
+        const result = simulateAveraging(100, 200, 5, 300);
+        const expectedPrice = Math.round((100 * 200 + 5 * 300) / 105); // 21500/105 ≈ 205
+        const ok = result.avgPrice === expectedPrice;
+        println('  Input: existingQty=100, existingPrice=200, newQty=5, invoicePrice=300', 'info');
+        println('  Expected: avgPrice~=' + expectedPrice + ' (impact should be small)', 'info');
+        println('  Got: avgPrice=' + result.avgPrice + (ok ? ' ✓ PASS' : ' ✗ FAIL'), ok ? 'ok' : 'error');
+        ok ? passed++ : failed++;
+      }
+
+      // Test 5: Zero quantity purchase
+      println('\nТест 5: Закупка с нулевым количеством', 'warn');
+      {
+        const result = simulateAveraging(10, 100, 0, 200);
+        // totalQty = 10, avgPrice = (10*100 + 0*200)/10 = 1000/10 = 100
+        const expectedPrice = 100;
+        const ok = result.avgPrice === expectedPrice && result.totalQty === 10;
+        println('  Input: existingQty=10, existingPrice=100, newQty=0, invoicePrice=200', 'info');
+        println('  Expected: avgPrice=100, totalQty=10 (no change)', 'info');
+        println('  Got: avgPrice=' + result.avgPrice + ', totalQty=' + result.totalQty + (ok ? ' ✓ PASS' : ' ✗ FAIL'), ok ? 'ok' : 'error');
+        ok ? passed++ : failed++;
+      }
+
+      // Test 6: Round price to integer
+      println('\nТест 6: Округление цены', 'warn');
+      {
+        // (7*100 + 3*150) / 10 = 1150/10 = 115 (integer)
+        const result = simulateAveraging(7, 100, 3, 150);
+        const expectedPrice = Math.round((7 * 100 + 3 * 150) / 10);
+        const ok = result.avgPrice === expectedPrice && Number.isInteger(result.avgPrice);
+        println('  Input: existingQty=7, existingPrice=100, newQty=3, invoicePrice=150', 'info');
+        println('  Expected: avgPrice=' + expectedPrice + ' (integer)', 'info');
+        println('  Got: avgPrice=' + result.avgPrice + (ok ? ' ✓ PASS' : ' ✗ FAIL'), ok ? 'ok' : 'error');
+        ok ? passed++ : failed++;
+      }
+
+      println('\n=== ИТОГИ ===', 'info');
+      println('Пройдено: ' + passed + '/' + (passed + failed), passed === (passed + failed) ? 'ok' : 'error');
+      println('Провалено: ' + failed, failed === 0 ? 'ok' : 'error');
+
+      // Show actual inventory data
+      println('\n=== Текущие данные в localStorage ===', 'info');
+      try {
+        const inv = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+        const purchases = JSON.parse(localStorage.getItem('upcrm-purchase-invoices') || '[]');
+        const confirmedPurchases = purchases.filter(function(p) { return p.status === 'confirmed'; });
+        println('Inventory items: ' + inv.length, 'info');
+        println('Total purchase invoices: ' + purchases.length, 'info');
+        println('Confirmed invoices: ' + confirmedPurchases.length, 'info');
+        if (inv.length > 0) {
+          println('\nInventory details:', 'info');
+          inv.forEach(function(item) {
+            println('  ' + item.productName + ' | qty=' + item.quantity + ' | price=' + item.price + ' | lastPurchasePrice=' + (item.lastPurchasePrice != null ? item.lastPurchasePrice : '-'), 'info');
+          });
+        }
+      } catch(e) {
+        println('Error reading data: ' + e.message, 'error');
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Тест перемещения товара</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #1a1a2e; color: #eee; }
+    h2 { color: #e2e8f0; }
+    pre { background: #16213e; padding: 12px; border-radius: 8px; max-height: 500px; overflow-y: auto; white-space: pre-wrap; font-size: 12px; }
+    .ok { color: #4ade80; }
+    .error { color: #f87171; }
+    .warn { color: #fbbf24; }
+    .info { color: #60a5fa; }
+    button { padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; margin: 5px; background: #3b82f6; color: white; }
+    button.run { background: #10b981; }
+    button.clear { background: #ef4444; }
+  </style>
+</head>
+<body>
+  <h2>Тест: Перемещение товара (Сочи → Краснодар)</h2>
+  <button class="run" onclick="runTests()">Запустить тесты</button>
+    <button onclick="loadFromLS()">Загрузить из localStorage</button>
+    <button onclick="resetToDefaults()">Сбросить к тестовым данным</button>
+    <button class="clear" onclick="clearResults()">Очистить лог</button>
+    <button onclick="diagnoseOrphans()">🔍 Найти orphan серийники</button>
+    <button onclick="restoreSerialsToInventory()">⏪ Восстановить серийники в inventory</button>
+  <pre id="log"></pre>
+
+  <script>
+    const log = document.getElementById('log');
+    function println(msg, cls) {
+      const line = document.createElement('div');
+      line.textContent = msg;
+      if (cls) line.style.color = {ok:'#4ade80',warn:'#fbbf24',error:'#f87171',info:'#60a5fa'}[cls] || '#eee';
+      log.appendChild(line);
+    }
+    function clearResults() { log.innerHTML = ''; }
+
+    function simulateTransferFormConduct(inventory, transferForm) {
+      if (!transferForm.fromWarehouseId) return { error: 'Выберите склад отправитель' };
+      if (!transferForm.toWarehouseId) return { error: 'Выберите склад получатель' };
+      if (!transferForm.items?.length) return { error: 'Добавьте товар' };
+      const fromWhId = transferForm.fromWarehouseId;
+      const items = transferForm.items;
+      for (const item of items) {
+        const invItem = inventory.find(i => i.productId === item.productId && i.warehouseId === fromWhId);
+        if (!invItem || invItem.quantity < item.quantity) return { error: 'Недостаточно товара "' + item.productName + '" на складе' };
+        if (item.serialNumbers && item.serialNumbers.length > 0) {
+          const availableSerials = invItem.serialNumbers || [];
+          for (const sn of item.serialNumbers) {
+            if (!availableSerials.includes(sn)) return { error: 'Серийный номер "' + sn + '" не найден' };
+          }
+        }
+      }
+      const newInventory = inventory.map(item => {
+        const transferItem = items.find(i => i.productId === item.productId);
+        if (transferItem && item.warehouseId === fromWhId) {
+          let newSerials = item.serialNumbers || [];
+          if (transferItem.serialNumbers && transferItem.serialNumbers.length > 0) {
+            newSerials = (item.serialNumbers || []).filter(sn => !(transferItem.serialNumbers || []).includes(sn));
+          }
+          const newQty = Math.max(0, item.quantity - transferItem.quantity);
+          if (newQty > 0) {
+            return { ...item, quantity: newQty, serialNumbers: newSerials };
+          }
+          return { ...item, quantity: 0, serialNumbers: newSerials };
+        }
+        return item;
+      });
+      items.forEach(item => {
+        const existing = newInventory.find(i => i.productId === item.productId && i.warehouseId === transferForm.toWarehouseId);
+        if (existing) {
+          existing.quantity += item.quantity;
+          if (item.serialNumbers && item.serialNumbers.length > 0) {
+            existing.serialNumbers = [...(existing.serialNumbers || []), ...item.serialNumbers];
+          }
+        } else {
+          newInventory.push({ productId: item.productId, productName: item.productName, unit: item.unit, quantity: item.quantity, reserved: 0, warehouseId: transferForm.toWarehouseId, price: item.price || 0, serialNumbers: item.serialNumbers || [] });
+        }
+      });
+      return { newInventory };
+    }
+
+    function simulateTransferJournalConduct(inventory, inv) {
+      const fromWhId = inv.fromWarehouseId;
+      const items = inv.items || [];
+      const newInventory = inventory.map(item => {
+        const transferItem = items.find(i => i.productId === item.productId);
+        if (transferItem && item.warehouseId === fromWhId) {
+          let newSerials = item.serialNumbers || [];
+          if (transferItem.serialNumbers && transferItem.serialNumbers.length > 0) {
+            newSerials = (item.serialNumbers || []).filter(sn => !(transferItem.serialNumbers || []).includes(sn));
+          }
+          return { ...item, quantity: Math.max(0, item.quantity - transferItem.quantity), serialNumbers: newSerials };
+        }
+        return item;
+      }).filter(item => item.quantity > 0);
+      items.forEach(item => {
+        const existing = newInventory.find(i => i.productId === item.productId && i.warehouseId === inv.toWarehouseId);
+        if (existing) {
+          existing.quantity += item.quantity;
+          if (item.serialNumbers && item.serialNumbers.length > 0) {
+            existing.serialNumbers = [...(existing.serialNumbers || []), ...item.serialNumbers];
+          }
+        }
+        else { newInventory.push({ productId: item.productId, productName: item.productName, unit: item.unit, quantity: item.quantity, reserved: 0, warehouseId: inv.toWarehouseId, price: item.price || 0, serialNumbers: item.serialNumbers || [] }); }
+      });
+      return newInventory;
+    }
+
+    function getTestInventory() {
+      return [
+        { productId: 1, productName: 'Атол Сигма 7', unit: 'шт', quantity: 1, reserved: 0, warehouseId: 1, price: 16500, serialNumbers: [] },
+        { productId: 2, productName: 'Рител 01ФМ', unit: 'шт', quantity: 1, reserved: 0, warehouseId: 1, price: 24500, serialNumbers: [] },
+        { productId: 3, productName: 'Касса Атол 27ф', unit: 'шт', quantity: 1, reserved: 0, warehouseId: 1, price: 22500, serialNumbers: [] },
+      ];
+    }
+
+    function getWarehouses() {
+      return [
+        { id: 1, name: 'Сочи', active: true, type: 'real' },
+        { id: 2, name: 'Краснодар', active: true, type: 'real' },
+        { id: 3, name: 'Москва', active: true, type: 'real' },
+      ];
+    }
+
+    function findItemOnWarehouse(inventory, productId, warehouseId) {
+      return inventory.find(i => i.productId === productId && i.warehouseId === warehouseId);
+    }
+
+    function runTests() {
+      clearResults();
+      println('=== Тест перемещения Сочи → Краснодар ===\n', 'info');
+
+      let passed = 0, failed = 0;
+
+      // TEST 1: Form "Провести" — simple transfer
+      println('Тест 1: Провести через форму (1 шт Атол Сигма 7)', 'warn');
+      {
+        const inv = getTestInventory();
+        const transferForm = {
+          fromWarehouseId: 1,
+          toWarehouseId: 2,
+          items: [{ id: 1, productId: 1, productName: 'Атол Сигма 7', quantity: 1, price: 16500, total: 16500, unit: 'шт' }],
+          status: 'draft'
+        };
+        const result = simulateTransferFormConduct(inv, transferForm);
+        if (result.error) {
+          println('  ✗ Ошибка: ' + result.error, 'error');
+          failed++;
+        } else {
+          const onKrasnodar = findItemOnWarehouse(result.newInventory, 1, 2);
+          const onSochi = findItemOnWarehouse(result.newInventory, 1, 1);
+          println('  После перемещения:', 'info');
+          println('    Сочи (id=1): ' + (onSochi ? 'qty=' + onSochi.quantity : 'нет'), 'info');
+          println('    Краснодар (id=2): ' + (onKrasnodar ? 'qty=' + onKrasnodar.quantity : 'нет'), 'info');
+          if (onKrasnodar && onKrasnodar.quantity === 1 && onKrasnodar.productName === 'Атол Сигма 7' && onKrasnodar.warehouseId === 2) {
+            println('  ✓ Товар появился на Краснодаре с qty=1', 'ok');
+            passed++;
+          } else {
+            println('  ✗ БАГ: товар НЕ появился на Краснодаре!', 'error');
+            println('  Полный inventory: ' + JSON.stringify(result.newInventory, null, 2), 'info');
+            failed++;
+          }
+        }
+      }
+
+      // TEST 2: Journal "Провести" — same scenario
+      println('\nТест 2: Провести через журнал (та же операция)', 'warn');
+      {
+        const inv = getTestInventory();
+        const savedInvoice = {
+          id: 100, number: 'ПЕ-1', date: '2026-06-01',
+          fromWarehouseId: 1, fromWarehouseName: 'Сочи',
+          toWarehouseId: 2, toWarehouseName: 'Краснодар',
+          items: [{ id: 1, productId: 1, productName: 'Атол Сигма 7', quantity: 1, price: 16500, total: 16500, unit: 'шт' }],
+          total: 16500, status: 'draft'
+        };
+        const newInv = simulateTransferJournalConduct(inv, savedInvoice);
+        const onKrasnodar = findItemOnWarehouse(newInv, 1, 2);
+        println('  После проведения из журнала:', 'info');
+        println('    Краснодар (id=2): ' + (onKrasnodar ? 'qty=' + onKrasnodar.quantity : 'нет'), 'info');
+        if (onKrasnodar && onKrasnodar.quantity === 1) {
+          println('  ✓ Товар появился на Краснодаре с qty=1', 'ok');
+          passed++;
+        } else {
+          println('  ✗ БАГ: товар НЕ появился на Краснодаре!', 'error');
+          println('  Полный inventory: ' + JSON.stringify(newInv, null, 2), 'info');
+          failed++;
+        }
+      }
+
+      // TEST 3: Same product already on destination — should increment
+      println('\nТест 3: Товар уже есть на Краснодаре — должно сложиться', 'warn');
+      {
+        const inv = [
+          { productId: 1, productName: 'Атол Сигма 7', unit: 'шт', quantity: 1, reserved: 0, warehouseId: 1, price: 16500, serialNumbers: [] },
+          { productId: 1, productName: 'Атол Сигма 7', unit: 'шт', quantity: 3, reserved: 0, warehouseId: 2, price: 16500, serialNumbers: [] },
+        ];
+        const transferForm = {
+          fromWarehouseId: 1, toWarehouseId: 2,
+          items: [{ id: 1, productId: 1, productName: 'Атол Сигма 7', quantity: 1, price: 16500, total: 16500, unit: 'шт' }],
+          status: 'draft'
+        };
+        const result = simulateTransferFormConduct(inv, transferForm);
+        const onKrasnodar = findItemOnWarehouse(result.newInventory, 1, 2);
+        if (onKrasnodar && onKrasnodar.quantity === 4) {
+          println('  ✓ На Краснодаре: 3+1=4', 'ok');
+          passed++;
+        } else {
+          println('  ✗ БАГ: ожидалось qty=4, получено ' + (onKrasnodar ? onKrasnodar.quantity : 'нет'), 'error');
+          failed++;
+        }
+      }
+
+      // TEST 4: Multiple items
+      println('\nТест 4: Несколько товаров', 'warn');
+      {
+        const inv = getTestInventory();
+        const transferForm = {
+          fromWarehouseId: 1, toWarehouseId: 2,
+          items: [
+            { id: 1, productId: 1, productName: 'Атол Сигма 7', quantity: 1, price: 16500, total: 16500, unit: 'шт' },
+            { id: 2, productId: 2, productName: 'Рител 01ФМ', quantity: 1, price: 24500, total: 24500, unit: 'шт' },
+          ],
+          status: 'draft'
+        };
+        const result = simulateTransferFormConduct(inv, transferForm);
+        const k1 = findItemOnWarehouse(result.newInventory, 1, 2);
+        const k2 = findItemOnWarehouse(result.newInventory, 2, 2);
+        if (k1 && k1.quantity === 1 && k2 && k2.quantity === 1) {
+          println('  ✓ Оба товара на Краснодаре', 'ok');
+          passed++;
+        } else {
+          println('  ✗ БАГ: ' + (k1 ? '' : 'Атол Сигма 7 нет, ') + (k2 ? '' : 'Рител 01ФМ нет'), 'error');
+          failed++;
+        }
+      }
+
+      println('\n=== ИТОГИ ===', 'info');
+      println('Пройдено: ' + passed + '/' + (passed + failed), passed === (passed + failed) ? 'ok' : 'error');
+      println('Провалено: ' + failed, failed === 0 ? 'ok' : 'error');
+    }
+
+    function loadFromLS() {
+      clearResults();
+      try {
+        const inv = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+        const wh = JSON.parse(localStorage.getItem('upcrm-warehouses') || '[]');
+        const trans = JSON.parse(localStorage.getItem('upcrm-transfer-invoices') || '[]');
+        println('=== Реальные данные из localStorage ===\n', 'info');
+        println('Склады:', 'info');
+        wh.forEach(w => println('  id=' + w.id + ' | ' + w.name + ' | active=' + w.active + ' | type=' + w.type, 'info'));
+        println('\nInventory (' + inv.length + ' шт):', 'info');
+        inv.forEach(i => println('  ' + i.productName + ' | warehouseId=' + i.warehouseId + ' | qty=' + i.quantity, 'info'));
+        println('\nTransfer invoices (' + trans.length + ' шт):', 'info');
+        trans.forEach(t => {
+          println('  ' + t.number + ' | status=' + t.status + ' | from=' + t.fromWarehouseId + ' | to=' + t.toWarehouseId + ' | items=' + (t.items || []).map(i => i.productName + '×' + i.quantity).join(', '), 'info');
+        });
+      } catch(e) {
+        println('Ошибка: ' + e.message, 'error');
+      }
+    }
+
+    function resetToDefaults() {
+      clearResults();
+      println('=== Тестовые данные по умолчанию ===\n', 'info');
+      const inv = getTestInventory();
+      const wh = getWarehouses();
+      println('Склады:', 'info');
+      wh.forEach(w => println('  id=' + w.id + ' | ' + w.name, 'info'));
+      println('\nInventory:', 'info');
+      inv.forEach(i => println('  ' + i.productName + ' | warehouseId=' + i.warehouseId + ' | qty=' + i.quantity, 'info'));
+    }
+
+    function cleanupDuplicateSerials() {
+      clearResults();
+      try {
+        const tasks = JSON.parse(localStorage.getItem('upcrm-tasks') || '[]');
+        const inventory = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+        println('=== Очистка дублей серийников (Model A) ===\n', 'info');
+
+        const activeSerialsMap = {};
+        let activeCount = 0;
+        tasks.forEach(t => {
+          if (t.status === 'completed' || t.archived) return;
+          (t.products || []).forEach(p => {
+            (p.serialNumbers || []).forEach(sn => {
+              const key = p.id + '|' + t.warehouseId;
+              if (!activeSerialsMap[key]) activeSerialsMap[key] = new Set();
+              activeSerialsMap[key].add(sn);
+              activeCount++;
+            });
+          });
+        });
+        println('Найдено активных серийников в задачах: ' + activeCount, 'info');
+
+        let removed = 0;
+        const newInventory = inventory.map(item => {
+          const key = item.productId + '|' + item.warehouseId;
+          const activeSet = activeSerialsMap[key];
+          if (!activeSet || activeSet.size === 0) return item;
+          const before = (item.serialNumbers || []).length;
+          const filtered = (item.serialNumbers || []).filter(sn => !activeSet.has(sn));
+          const diff = before - filtered.length;
+          if (diff > 0) {
+            println('  ' + item.productName + ' (' + item.warehouseName + '): убрано ' + diff + ' дублей, осталось ' + filtered.length + ' серийников', 'ok');
+            removed += diff;
+          }
+          return { ...item, serialNumbers: filtered };
+        });
+
+        println('\nВсего убрано дублей: ' + removed, removed > 0 ? 'ok' : 'info');
+
+        if (removed > 0 && confirm('Применить изменения? Перезаписать upcrm-inventory в localStorage?')) {
+          localStorage.setItem('upcrm-inventory', JSON.stringify(newInventory));
+          println('\n✓ upcrm-inventory обновлён. Перезагрузите страницу CRM.', 'ok');
+        } else {
+          println('\nИзменения не применены.', 'warn');
+        }
+      } catch (e) {
+        println('Ошибка: ' + e.message, 'error');
+      }
+    }
+
+    function diagnoseOrphans() {
+      clearResults();
+      try {
+        const tasks = JSON.parse(localStorage.getItem('upcrm-tasks') || '[]');
+        const inventory = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+        println('=== Диагностика: orphan серийники (в задачах, но НЕ в inventory) ===\n', 'info');
+
+        // Build inventory lookup: key = productId+warehouseId -> Set<serial>
+        const invMap = {};
+        inventory.forEach(item => {
+          const key = item.productId + '|' + item.warehouseId;
+          if (!invMap[key]) invMap[key] = new Set();
+          (item.serialNumbers || []).forEach(sn => invMap[key].add(sn));
+        });
+
+        let orphanCount = 0;
+        tasks.forEach(t => {
+          if (t.status === 'completed' || t.archived) return;
+          (t.products || []).forEach(p => {
+            (p.serialNumbers || []).forEach(sn => {
+              const key = p.id + '|' + t.warehouseId;
+              const invSet = invMap[key];
+              if (!invSet || !invSet.has(sn)) {
+                println('  ' + p.name + ' / ' + (t.warehouseName || 'склад?') + ' / задача #' + t.id + ' "' + (t.title || '') + '" / серийник: ' + sn, 'warn');
+                orphanCount++;
+              }
+            });
+          });
+        });
+
+        println('\nВсего orphan серийников: ' + orphanCount, orphanCount > 0 ? 'warn' : 'ok');
+        if (orphanCount > 0) {
+          println('\nИспользуйте кнопку «⏪ Восстановить серийники в inventory» чтобы вернуть их.', 'info');
+        }
+      } catch (e) {
+        println('Ошибка: ' + e.message, 'error');
+      }
+    }
+
+    function restoreSerialsToInventory() {
+      clearResults();
+      try {
+        const tasks = JSON.parse(localStorage.getItem('upcrm-tasks') || '[]');
+        const inventory = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+        println('=== Восстановление серийников из задач в inventory (Model B) ===\n', 'info');
+
+        // Collect active task serials
+        const restoreMap = {}; // key = productId+warehouseId -> Set<serial>
+        let restoreCount = 0;
+        tasks.forEach(t => {
+          if (t.status === 'completed' || t.archived) return;
+          (t.products || []).forEach(p => {
+            (p.serialNumbers || []).forEach(sn => {
+              const key = p.id + '|' + t.warehouseId;
+              if (!restoreMap[key]) restoreMap[key] = new Set();
+              restoreMap[key].add(sn);
+              restoreCount++;
+            });
+          });
+        });
+        println('Активных серийников в задачах: ' + restoreCount, 'info');
+
+        // Add to inventory (deduped)
+        let added = 0;
+        const newInventory = inventory.map(item => {
+          const key = item.productId + '|' + item.warehouseId;
+          const restoreSet = restoreMap[key];
+          if (!restoreSet || restoreSet.size === 0) return item;
+          const before = (item.serialNumbers || []).length;
+          const existing = new Set(item.serialNumbers || []);
+          restoreSet.forEach(sn => existing.add(sn));
+          const merged = Array.from(existing);
+          const diff = merged.length - before;
+          if (diff > 0) {
+            println('  ' + item.productName + ' (' + item.warehouseName + '): добавлено ' + diff + ', теперь ' + merged.length + ' серийников', 'ok');
+            added += diff;
+          }
+          return { ...item, serialNumbers: merged };
+        });
+
+        println('\nВсего добавлено: ' + added, added > 0 ? 'ok' : 'info');
+
+        if (added > 0 && confirm('Применить? Перезаписать upcrm-inventory?')) {
+          localStorage.setItem('upcrm-inventory', JSON.stringify(newInventory));
+          println('\n✓ upcrm-inventory обновлён. Перезагрузите страницу CRM.', 'ok');
+        } else {
+          println('\nИзменения не применены.', 'warn');
+        }
+      } catch (e) {
+        println('Ошибка: ' + e.message, 'error');
+      }
+    }
+  </script>
+</body>
+</html>

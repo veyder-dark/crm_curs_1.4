@@ -1,0 +1,57 @@
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Backups
+backups/
+
+# Logs
+логи/
+*.log
+backend_dev.log
+backend_dev_err.log
+frontend_dev.log
+frontend_dev_err.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Help images (recreated by setup script)
+public/images/help/01-dashboard.png
+public/images/help/02-tasks.png
+public/images/help/03-clients.png
+public/images/help/04-staff.png
+public/images/help/05-products.png
+public/images/help/06-warehouse.png
+public/images/help/07-settings.png
+public/images/help/08-help.png
+public/images/help/chrome-profile/
+
+# Test pages (kept locally, not in repo)
+public/help-setup.html
+public/test_price_avg.html
+public/test_serial_lifecycle.html
+public/test_transfer.html
+public/check_serials.html
+public/cleanup.html

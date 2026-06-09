@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Тест: жизненный цикл серийных номеров</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #1a1a2e; color: #eee; }
+    h2 { color: #e2e8f0; }
+    h3 { color: #94a3b8; font-size: 14px; margin-top: 24px; }
+    pre { background: #16213e; padding: 12px; border-radius: 8px; max-height: 500px; overflow-y: auto; white-space: pre-wrap; font-size: 12px; }
+    .ok { color: #4ade80; }
+    .error { color: #f87171; }
+    .warn { color: #fbbf24; }
+    .info { color: #60a5fa; }
+    button { padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; margin: 5px; background: #3b82f6; color: white; }
+    button.run { background: #10b981; }
+    button.clear { background: #ef4444; }
+    button.warn { background: #f59e0b; }
+    button:disabled { background: #475569; cursor: not-allowed; opacity: 0.5; }
+  </style>
+</head>
+<body>
+  <h2>Тест: Жизненный цикл серийников (приход → перемещение → задача → списание)</h2>
+  <button class="run" onclick="runTests()">▶ Запустить тесты</button>
+  <button onclick="loadFromLS()">Загрузить из localStorage</button>
+  <button class="warn" onclick="setTestScenario()">📝 Установить сценарий (5 приход)</button>
+  <button class="clear" onclick="clearTestScenario()">🧹 Удалить тестовый сценарий</button>
+  <button class="clear" onclick="clearResults()">Очистить лог</button>
+
+  <h3>Восстановление данных (если повредил localStorage):</h3>
+  <button onclick="restoreFromNomenclature()">🩹 Восстановить остатки из номенклатуры (qty=0)</button>
+  <button onclick="restoreFromInvoices()">🩹 Полное восстановление: остатки + цены из всех проведённых накладных</button>
+
+  <pre id="log"></pre>
+
+  <script>
+    const log = document.getElementById('log');
+    function println(msg, cls) {
+      const line = document.createElement('div');
+      line.textContent = msg;
+      if (cls) line.style.color = {ok:'#4ade80',warn:'#fbbf24',error:'#f87171',info:'#60a5fa'}[cls] || '#eee';
+      log.appendChild(line);
+    }
+    function clearResults() { log.innerHTML = ''; }
+
+    // === Helpers (копия логики Warehouse.tsx) ===
+
+    function applyPurchaseInvoiceConduct(inventory, invoice) {
+      const whId = invoice.warehouseId;
+      const items = invoice.items || [];
+      const newInventory = [...inventory];
+      items.forEach(item => {
+        const existing = newInventory.find(i => i.productId === item.productId && i.warehouseId === whId);
+        if (existing) {
+          existing.quantity += item.quantity;
+          if (item.serialNumbers && item.serialNumbers.length > 0) {
+            existing.serialNumbers = [...(existing.serialNumbers || []), ...item.serialNumbers];
+          }
+        } else {
+          newInventory.push({
+            productId: item.productId, productName: item.productName, unit: item.unit,
+            quantity: item.quantity, reserved: 0, warehouseId: whId, price: item.price || 0,
+            serialNumbers: item.serialNumbers || []
+          });
+        }
+      });
+      return newInventory;
+    }
+
+    function applyTransferInvoiceConduct(inventory, invoice) {
+      const fromWhId = invoice.fromWarehouseId;
+      const toWhId = invoice.toWarehouseId;
+      const items = invoice.items || [];
+      const newInventory = inventory.map(item => {
+        const transferItem = items.find(i => i.productId === item.productId);
+        if (transferItem && item.warehouseId === fromWhId) {
+          let newSerials = item.serialNumbers || [];
+          if (transferItem.serialNumbers && transferItem.serialNumbers.length > 0) {
+            newSerials = (item.serialNumbers || []).filter(sn => !(transferItem.serialNumbers || []).includes(sn));
+          }
+          return { ...item, quantity: Math.max(0, item.quantity - transferItem.quantity), serialNumbers: newSerials };
+        }
+        return item;
+      }).filter(item => item.quantity > 0);
+      items.forEach(item => {
+        const existing = newInventory.find(i => i.productId === item.productId && i.warehouseId === toWhId);
+        if (existing) {
+          existing.quantity += item.quantity;
+          if (item.serialNumbers && item.serialNumbers.length > 0) {
+            existing.serialNumbers = [...(existing.serialNumbers || []), ...item.serialNumbers];
+          }
+        } else {
+          newInventory.push({ productId: item.productId, productName: item.productName, unit: item.unit, quantity: item.quantity, reserved: 0, warehouseId: toWhId, price: item.price || 0, serialNumbers: item.serialNumbers || [] });
+        }
+      });
+      return newInventory;
+    }
+
+    function applyTaskReserve(inventory, task) {
+      const whId = task.warehouseId;
+      const newInventory = [...inventory];
+      (task.products || []).forEach(p => {
+        const invItem = newInventory.find(i => i.productId === p.id && i.warehouseId === whId);
+        if (invItem) {
+          invItem.reserved += p.quantity;
+        }
+      });
+      return newInventory;
+    }
+
+    function applyExpenseInvoiceConduct(inventory, invoice, spentSerials) {
+      const whId = invoice.warehouseId;
+      const items = invoice.items || [];
+      const newInventory = inventory.map(item => {
+        const expItem = items.find(i => i.productId === item.productId);
+        if (expItem && item.warehouseId === whId) {
+          let newSerials = item.serialNumbers || [];
+          if (expItem.serialNumbers && expItem.serialNumbers.length > 0) {
+            newSerials = (item.serialNumbers || []).filter(sn => !(expItem.serialNumbers || []).includes(sn));
+          }
+          return { ...item, quantity: Math.max(0, item.quantity - expItem.quantity), serialNumbers: newSerials };
+        }
+        return item;
+      }).filter(item => item.quantity > 0);
+      const newSpent = [...spentSerials];
+      items.forEach(item => {
+        if (item.serialNumbers && item.serialNumbers.length > 0) {
+          newSpent.push({ serialNumbers: item.serialNumbers, reason: invoice.reason || 'Прочее', date: invoice.date, invoiceId: invoice.id });
+        }
+      });
+      return { inventory: newInventory, spentSerials: newSpent };
+    }
+
+    function findProductOnWarehouse(inventory, productId, warehouseId) {
+      return inventory.find(i => i.productId === productId && i.warehouseId === warehouseId);
+    }
+
+    // === Сценарий ===
+    function getInitial() {
+      return { inventory: [] };
+    }
+
+    function runTests() {
+      clearResults();
+      println('=== Тест: Полный жизненный цикл серийников ===\n', 'info');
+      let passed = 0, failed = 0;
+
+      // СЦЕНАРИЙ: 5 приход → 2 перемещение → 2 задачи → 1 списание
+      let { inventory } = getInitial();
+
+      // 1. Приходная накладная: 5 единиц ОФД ПТ СТ 15 мес на Сочи
+      println('Шаг 1: Приходная накладная — 5 шт ОФД ПТ СТ 15 мес на Сочи', 'warn');
+      inventory = applyPurchaseInvoiceConduct(inventory, {
+        id: 1, warehouseId: 1, items: [
+          { productId: 100, productName: 'ОФД ПТ СТ 15 мес', unit: 'шт', quantity: 5, price: 5000, serialNumbers: ['15OFD123434', '15OFD123423', '15OFD123456', '15OFD123457', '15OFD123458'] }
+        ]
+      });
+      const sochi1 = findProductOnWarehouse(inventory, 100, 1);
+      println('  Сочи: qty=' + sochi1.quantity + ', serials=[' + sochi1.serialNumbers.join(',') + ']', 'info');
+      if (sochi1.quantity === 5 && sochi1.serialNumbers.length === 5) {
+        println('  ✓ 5 единиц и 5 серийников на Сочи', 'ok'); passed++;
+      } else { println('  ✗ БАГ: ожидалось qty=5 serials=5, получено qty=' + sochi1.quantity + ' serials=' + sochi1.serialNumbers.length, 'error'); failed++; }
+
+      // 2. Перемещение: 2 шт на Краснодар
+      println('\nШаг 2: Перемещение — 2 шт (15OFD123457, 15OFD123458) на Краснодар', 'warn');
+      inventory = applyTransferInvoiceConduct(inventory, {
+        id: 2, fromWarehouseId: 1, toWarehouseId: 2, items: [
+          { productId: 100, quantity: 2, serialNumbers: ['15OFD123457', '15OFD123458'] }
+        ]
+      });
+      const sochi2 = findProductOnWarehouse(inventory, 100, 1);
+      const krasnodar1 = findProductOnWarehouse(inventory, 100, 2);
+      println('  Сочи: qty=' + sochi2.quantity + ', serials=[' + sochi2.serialNumbers.join(',') + ']', 'info');
+      println('  Краснодар: qty=' + krasnodar1.quantity + ', serials=[' + krasnodar1.serialNumbers.join(',') + ']', 'info');
+      if (sochi2.quantity === 3 && krasnodar1 && krasnodar1.quantity === 2
+          && !sochi2.serialNumbers.includes('15OFD123457')
+          && !sochi2.serialNumbers.includes('15OFD123458')
+          && krasnodar1.serialNumbers.includes('15OFD123457')
+          && krasnodar1.serialNumbers.includes('15OFD123458')) {
+        println('  ✓ Сочи: 3 шт + 3 серийника, Краснодар: 2 шт + 2 серийника', 'ok'); passed++;
+      } else { println('  ✗ БАГ: перемещение не сработало корректно', 'error'); failed++; }
+
+      // 3. Задача 1: резерв 15OFD123434 на Сочи
+      println('\nШаг 3: Задача 1 — резерв 15OFD123434 на Сочи', 'warn');
+      inventory = applyTaskReserve(inventory, { id: 101, warehouseId: 1, products: [{ id: 100, quantity: 1, serialNumbers: ['15OFD123434'] }] });
+      const sochi3 = findProductOnWarehouse(inventory, 100, 1);
+      println('  Сочи: qty=' + sochi3.quantity + ', reserved=' + sochi3.reserved + ', serials=[' + sochi3.serialNumbers.join(',') + ']', 'info');
+      if (sochi3.quantity === 3 && sochi3.reserved === 1 && sochi3.serialNumbers.length === 3 && sochi3.serialNumbers.includes('15OFD123434')) {
+        println('  ✓ qty=3, reserved=1, серийник 15OFD123434 остался в inventory (Model B)', 'ok'); passed++;
+      } else { println('  ✗ БАГ: reserved не обновился', 'error'); failed++; }
+
+      // 4. Задача 2: резерв 15OFD123423 на Сочи
+      println('\nШаг 4: Задача 2 — резерв 15OFD123423 на Сочи', 'warn');
+      inventory = applyTaskReserve(inventory, { id: 102, warehouseId: 1, products: [{ id: 100, quantity: 1, serialNumbers: ['15OFD123423'] }] });
+      const sochi4 = findProductOnWarehouse(inventory, 100, 1);
+      println('  Сочи: qty=' + sochi4.quantity + ', reserved=' + sochi4.reserved + ', serials=[' + sochi4.serialNumbers.join(',') + ']', 'info');
+      if (sochi4.quantity === 3 && sochi4.reserved === 2 && sochi4.serialNumbers.length === 3) {
+        println('  ✓ qty=3, reserved=2, все 3 серийника на Сочи', 'ok'); passed++;
+      } else { println('  ✗ БАГ', 'error'); failed++; }
+
+      // 5. Списание: 15OFD123456 (свободный)
+      println('\nШаг 5: Списание — 1 шт 15OFD123456 (свободный) с Сочи', 'warn');
+      let spentSerials = [];
+      const result = applyExpenseInvoiceConduct(inventory, {
+        id: 3, warehouseId: 1, reason: 'Списание', items: [
+          { productId: 100, quantity: 1, serialNumbers: ['15OFD123456'] }
+        ]
+      }, spentSerials);
+      inventory = result.inventory;
+      spentSerials = result.spentSerials;
+      const sochi5 = findProductOnWarehouse(inventory, 100, 1);
+      println('  Сочи: qty=' + sochi5.quantity + ', reserved=' + sochi5.reserved + ', serials=[' + sochi5.serialNumbers.join(',') + ']', 'info');
+      println('  Spent: ' + spentSerials.length + ' записей', 'info');
+      if (sochi5.quantity === 2 && sochi5.reserved === 2 && sochi5.serialNumbers.length === 2
+          && !sochi5.serialNumbers.includes('15OFD123456')
+          && sochi5.serialNumbers.includes('15OFD123434')
+          && sochi5.serialNumbers.includes('15OFD123423')
+          && spentSerials.length === 1
+          && spentSerials[0].serialNumbers.includes('15OFD123456')) {
+        println('  ✓ Сочи: 2 шт (15OFD123434, 15OFD123423) + 2 в резерве; 15OFD123456 списан', 'ok'); passed++;
+      } else { println('  ✗ БАГ', 'error'); failed++; }
+
+      // === ИТОГИ ===
+      println('\n=== ИТОГИ ===', 'info');
+      println('Пройдено: ' + passed + '/' + (passed + failed), passed === (passed + failed) ? 'ok' : 'error');
+      println('Провалено: ' + failed, failed === 0 ? 'ok' : 'error');
+
+      println('\n=== Ожидаемое состояние ===', 'info');
+      println('Сочи (id=1): qty=2, reserved=2, serials=[15OFD123434, 15OFD123423]', 'info');
+      println('Краснодар (id=2): qty=2, serials=[15OFD123457, 15OFD123458]', 'info');
+      println('Spent: [15OFD123456] (списан)', 'info');
+      println('Всего учтено: 2 (Сочи) + 2 (в резерве) + 2 (Краснодар) + 1 (списан) = 7? НЕТ, 5.', 'warn');
+      println('Правильно: 2 на Сочи физически + 2 в резерве (это те же 2, что на Сочи) = 2 физически всего на Сочи', 'info');
+      println('ИТОГО: 2 (Сочи, все в резерве) + 2 (Краснодар) + 1 (списан) = 5 ✓', 'ok');
+    }
+
+    function loadFromLS() {
+      clearResults();
+      try {
+        const inv = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+        const wh = JSON.parse(localStorage.getItem('upcrm-warehouses') || '[]');
+        const tasks = JSON.parse(localStorage.getItem('upcrm-tasks') || '[]');
+        const testRaw = localStorage.getItem('upcrm-test-serial-scenario');
+        println('=== Реальные данные ===\n', 'info');
+        println('Склады (' + wh.length + '):', 'info');
+        wh.forEach(w => println('  id=' + w.id + ' | ' + w.name, 'info'));
+        println('\nInventory (' + inv.length + ' поз.):', 'info');
+        inv.forEach(i => println('  ' + i.productName + ' | wh=' + i.warehouseId + ' | qty=' + i.quantity + ' | reserved=' + (i.reserved || 0) + ' | price=' + (i.price || 0) + ' | serials=[' + (i.serialNumbers || []).join(', ') + ']', 'info'));
+        println('\nАктивные задачи с товарами:', 'info');
+        tasks.filter(t => t.status !== 'completed' && !t.archived && t.products?.length).forEach(t => {
+          println('  #' + t.id + ' ' + (t.title || '') + ' (wh=' + t.warehouseId + '):', 'info');
+          (t.products || []).forEach(p => println('    ' + p.name + ' qty=' + p.quantity + ' serials=[' + (p.serialNumbers || []).join(', ') + ']', 'info'));
+        });
+        if (testRaw) {
+          const testData = JSON.parse(testRaw);
+          println('\n=== Тестовый сценарий (отдельный ключ) ===', 'warn');
+          println('Inventory (' + testData.inventory.length + ' поз.):', 'warn');
+          testData.inventory.forEach(i => println('  ' + i.productName + ' | wh=' + i.warehouseId + ' | qty=' + i.quantity + ' | reserved=' + i.reserved + ' | serials=[' + (i.serialNumbers || []).join(', ') + ']', 'warn'));
+          println('Задачи (' + testData.tasks.length + '):', 'warn');
+          testData.tasks.forEach(t => println('  #' + t.id + ' ' + t.title + ' (wh=' + t.warehouseId + ')', 'warn'));
+        } else {
+          println('\n(Тестовый сценарий не установлен)', 'info');
+        }
+      } catch (e) { println('Ошибка: ' + e.message, 'error'); }
+    }
+
+    function setTestScenario() {
+      clearResults();
+      try {
+        // БЕЗОПАСНО: используем отдельный ключ и уникальный productId, не трогаем реальные данные
+        const TEST_KEY = 'upcrm-test-serial-scenario';
+        const TEST_PRODUCT_ID = 999999;
+        const TEST_WAREHOUSE_FROM = 9991;
+        const TEST_WAREHOUSE_TO = 9992;
+
+        const testData = {
+          inventory: [{
+            productId: TEST_PRODUCT_ID, productName: '[TEST] ОФД ПТ СТ 15 мес', unit: 'шт',
+            quantity: 3, reserved: 2, warehouseId: TEST_WAREHOUSE_FROM, price: 5000,
+            serialNumbers: ['15OFD123434', '15OFD123423', '15OFD123456']
+          }, {
+            productId: TEST_PRODUCT_ID, productName: '[TEST] ОФД ПТ СТ 15 мес', unit: 'шт',
+            quantity: 2, reserved: 0, warehouseId: TEST_WAREHOUSE_TO, price: 5000,
+            serialNumbers: ['15OFD123457', '15OFD123458']
+          }],
+          warehouses: [
+            { id: TEST_WAREHOUSE_FROM, name: '[TEST] Сочи', active: true, type: 'real' },
+            { id: TEST_WAREHOUSE_TO, name: '[TEST] Краснодар', active: true, type: 'real' }
+          ],
+          tasks: [
+            { id: 101, title: '[TEST] Задача 1', status: 'inProgress', warehouseId: TEST_WAREHOUSE_FROM, products: [{ id: TEST_PRODUCT_ID, name: '[TEST] ОФД ПТ СТ 15 мес', quantity: 1, serialNumbers: ['15OFD123434'] }] },
+            { id: 102, title: '[TEST] Задача 2', status: 'inProgress', warehouseId: TEST_WAREHOUSE_FROM, products: [{ id: TEST_PRODUCT_ID, name: '[TEST] ОФД ПТ СТ 15 мес', quantity: 1, serialNumbers: ['15OFD123423'] }] }
+          ]
+        };
+
+        localStorage.setItem(TEST_KEY, JSON.stringify(testData));
+        println('✓ Установлен ТЕСТОВЫЙ сценарий (НЕ трогает реальные данные):', 'ok');
+        println('  Хранится в отдельном ключе: ' + TEST_KEY, 'info');
+        println('  Тестовый productId: ' + TEST_PRODUCT_ID + ' (не пересекается с реальными)', 'info');
+        println('  Тестовые склады: ' + TEST_WAREHOUSE_FROM + ', ' + TEST_WAREHOUSE_TO, 'info');
+        println('\nРеальные данные (upcrm-inventory, upcrm-warehouses, upcrm-tasks) НЕ изменены.', 'ok');
+        println('Для просмотра в UI: используйте кнопку "Загрузить из localStorage" — она покажет ОБА источника.', 'info');
+        println('Для очистки: "🧹 Удалить тестовый сценарий"', 'info');
+      } catch (e) { println('Ошибка: ' + e.message, 'error'); }
+    }
+
+    function clearTestScenario() {
+      clearResults();
+      try {
+        const TEST_KEY = 'upcrm-test-serial-scenario';
+        const exists = localStorage.getItem(TEST_KEY);
+        if (!exists) { println('Тестовый сценарий не установлен.', 'warn'); return; }
+        localStorage.removeItem(TEST_KEY);
+        println('✓ Тестовый сценарий удалён из localStorage', 'ok');
+        println('Реальные данные не тронуты.', 'info');
+      } catch (e) { println('Ошибка: ' + e.message, 'error'); }
+    }
+
+    function restoreFromNomenclature() {
+      clearResults();
+      if (!confirm('Восстановить остатки для ВСЕХ товаров из номенклатуры на склад «Сочи» (id=1)?\n\nБудут созданы записи с qty=0, reserved=0, без серийников.\nСуществующие записи для Сочи НЕ будут удалены.')) return;
+      try {
+        const products = JSON.parse(localStorage.getItem('upcrm-products') || '[]');
+        if (products.length === 0) { println('❌ Номенклатура пуста — нечего восстанавливать', 'error'); return; }
+        const inventory = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+        const existingKeys = new Set(inventory.map(i => i.productId + ':' + i.warehouseId));
+        let added = 0;
+        products.forEach(p => {
+          if (p.type === 'service') return; // пропускаем услуги
+          const key = p.id + ':1'; // Сочи
+          if (existingKeys.has(key)) return; // уже есть
+          inventory.push({
+            productId: p.id, productName: p.name, unit: p.unit || 'шт',
+            quantity: 0, reserved: 0, warehouseId: 1, price: 0,
+            serialNumbers: []
+          });
+          added++;
+        });
+        localStorage.setItem('upcrm-inventory', JSON.stringify(inventory));
+        println('✓ Восстановлено ' + added + ' товаров на Сочи (qty=0, reserved=0)', 'ok');
+        println('Товаров в номенклатуре: ' + products.length, 'info');
+        println('Уже было в остатках: ' + (products.length - added), 'info');
+        println('\nПерезагрузите страницу CRM — товары появятся в "Склад → Товары" с qty=0', 'warn');
+        println('Затем вручную проставьте количество (через приходные накладные или инвентаризацию)', 'info');
+      } catch (e) { println('Ошибка: ' + e.message, 'error'); }
+    }
+
+    function restoreFromInvoices() {
+      clearResults();
+      if (!confirm('Восстановить остатки из ВСЕХ проведённых накладных (приходные + перемещения + списания) в хронологическом порядке?\n\nТакже будут пересчитаны ЗАКУПОЧНЫЕ ЦЕНЫ (средневзвешенные).\n\n⚠️ Это ПОЛНАЯ перестройка остатков. Существующий upcrm-inventory будет заменён.')) return;
+      try {
+        // 1. Сначала очищаем тестовый сценарий, чтобы он не мешал
+        const TEST_KEY = 'upcrm-test-serial-scenario';
+        if (localStorage.getItem(TEST_KEY)) {
+          localStorage.removeItem(TEST_KEY);
+          println('✓ Удалён тестовый сценарий (' + TEST_KEY + ')', 'ok');
+        }
+
+        // 2. Загружаем все документы
+        const purchases = JSON.parse(localStorage.getItem('upcrm-purchase-invoices') || '[]');
+        const transfers = JSON.parse(localStorage.getItem('upcrm-transfer-invoices') || '[]');
+        const expenses = JSON.parse(localStorage.getItem('upcrm-expense-invoices') || '[]');
+        const products = JSON.parse(localStorage.getItem('upcrm-products') || '[]');
+        const tasks = JSON.parse(localStorage.getItem('upcrm-tasks') || '[]');
+
+        const pConf = purchases.filter(i => i.status === 'confirmed' || i.conducted);
+        const tConf = transfers.filter(i => i.status === 'confirmed' || i.conducted);
+        const eConf = expenses.filter(i => i.status === 'confirmed' || i.conducted);
+
+        println('=== Полное восстановление остатков ===\n', 'info');
+        println('Загружено документов:', 'info');
+        println('  Приходные проведённые: ' + pConf.length, 'info');
+        println('  Перемещения проведённые: ' + tConf.length, 'info');
+        println('  Списания проведённые: ' + eConf.length, 'info');
+        println('  Товаров в номенклатуре: ' + products.length, 'info');
+
+        if (pConf.length === 0 && tConf.length === 0 && eConf.length === 0) {
+          println('\n❌ Нет проведённых документов — нечего восстанавливать', 'error');
+          return;
+        }
+
+        // 3. Начинаем с пустого inventory
+        const inv = []; // {productId, productName, unit, quantity, reserved, warehouseId, price, serialNumbers, lastPurchasePrice}
+        const invKey = (pid, wh) => pid + ':' + wh;
+        const getInv = (pid, wh) => inv.find(i => i.productId === pid && i.warehouseId === wh);
+        const getProduct = (pid) => products.find(p => p.id === pid);
+        const getProductInfo = (pid, fallbackName, fallbackUnit) => {
+          const p = getProduct(pid);
+          return {
+            name: p?.name || fallbackName || `Товар #${pid}`,
+            unit: p?.unit || fallbackUnit || 'шт'
+          };
+        };
+
+        // 4. Сортируем документы по дате (старые первые)
+        const parseDate = (d) => d ? new Date(d).getTime() : 0;
+        const sortByDate = (a, b) => parseDate(a.date) - parseDate(b.date);
+        const sortedPurchases = [...pConf].sort(sortByDate);
+        const sortedTransfers = [...tConf].sort(sortByDate);
+        const sortedExpenses = [...eConf].sort(sortByDate);
+
+        // 5. Применяем ПРИХОДНЫЕ (с усреднением цены)
+        sortedPurchases.forEach(invDoc => {
+          const whId = invDoc.warehouseId;
+          (invDoc.items || []).forEach(item => {
+            const info = getProductInfo(item.productId, item.productName, item.unit);
+            const existing = getInv(item.productId, whId);
+            const addQty = item.quantity || 0;
+            const addPrice = item.price || 0;
+            const addSerials = item.serialNumbers || [];
+            if (existing) {
+              const oldQty = existing.quantity;
+              const oldPrice = existing.price || 0;
+              const totalQty = oldQty + addQty;
+              if (totalQty > 0) {
+                existing.lastPurchasePrice = oldPrice;
+                existing.price = Math.round((oldQty * oldPrice + addQty * addPrice) / totalQty);
+              }
+              existing.quantity = totalQty;
+              if (addSerials.length > 0) {
+                existing.serialNumbers = [...(existing.serialNumbers || []), ...addSerials];
+              }
+            } else {
+              inv.push({
+                productId: item.productId,
+                productName: info.name,
+                unit: info.unit,
+                quantity: addQty,
+                reserved: 0,
+                warehouseId: whId,
+                price: addPrice,
+                lastPurchasePrice: 0,
+                serialNumbers: [...addSerials]
+              });
+            }
+          });
+        });
+        println('\n✓ Приходные накладные применены (' + sortedPurchases.length + ' шт.)', 'ok');
+
+        // 6. Применяем ПЕРЕМЕЩЕНИЯ
+        sortedTransfers.forEach(invDoc => {
+          const fromWh = invDoc.fromWarehouseId;
+          const toWh = invDoc.toWarehouseId;
+          (invDoc.items || []).forEach(item => {
+            const info = getProductInfo(item.productId, item.productName, item.unit);
+            // Убавляем на source
+            const srcItem = getInv(item.productId, fromWh);
+            if (srcItem) {
+              srcItem.quantity = Math.max(0, srcItem.quantity - (item.quantity || 0));
+              if (item.serialNumbers && item.serialNumbers.length > 0) {
+                srcItem.serialNumbers = (srcItem.serialNumbers || []).filter(s => !item.serialNumbers.includes(s));
+              }
+            }
+            // Добавляем на destination (с той же ценой)
+            const dstItem = getInv(item.productId, toWh);
+            if (dstItem) {
+              dstItem.quantity += (item.quantity || 0);
+              if (item.serialNumbers && item.serialNumbers.length > 0) {
+                dstItem.serialNumbers = [...(dstItem.serialNumbers || []), ...item.serialNumbers];
+              }
+            } else {
+              inv.push({
+                productId: item.productId,
+                productName: info.name,
+                unit: info.unit,
+                quantity: item.quantity || 0,
+                reserved: 0,
+                warehouseId: toWh,
+                price: item.price || srcItem?.price || 0,
+                lastPurchasePrice: srcItem?.price || 0,
+                serialNumbers: [...(item.serialNumbers || [])]
+              });
+            }
+          });
+        });
+        println('✓ Перемещения применены (' + sortedTransfers.length + ' шт.)', 'ok');
+
+        // 7. Применяем СПИСАНИЯ
+        sortedExpenses.forEach(invDoc => {
+          const whId = invDoc.warehouseId;
+          (invDoc.items || []).forEach(item => {
+            const existing = getInv(item.productId, whId);
+            if (existing) {
+              existing.quantity = Math.max(0, existing.quantity - (item.quantity || 0));
+              if (item.serialNumbers && item.serialNumbers.length > 0) {
+                existing.serialNumbers = (existing.serialNumbers || []).filter(s => !item.serialNumbers.includes(s));
+              }
+            }
+          });
+        });
+        println('✓ Списания применены (' + sortedExpenses.length + ' шт.)', 'ok');
+
+        // 8. Применяем РЕЗЕРВЫ из активных задач (не archived, не completed)
+        const activeTasks = tasks.filter(t => t.status !== 'completed' && t.status !== 'cancelled' && !t.archived);
+        activeTasks.forEach(task => {
+          const whId = task.warehouseId;
+          (task.products || []).forEach(p => {
+            const existing = getInv(p.id, whId);
+            if (existing) {
+              existing.reserved = (existing.reserved || 0) + (p.quantity || 0);
+            }
+          });
+        });
+        if (activeTasks.length > 0) {
+          println('✓ Резервы активных задач применены (' + activeTasks.length + ' задач)', 'ok');
+        }
+
+        // 9. Убираем записи с qty=0 (кроме тестовых [TEST] — но мы их уже удалили)
+        const before = inv.length;
+        const cleanInv = inv.filter(i => i.quantity > 0 || (i.serialNumbers && i.serialNumbers.length > 0) || (i.reserved > 0));
+        const removed = before - cleanInv.length;
+        if (removed > 0) {
+          println('✓ Удалено пустых записей: ' + removed, 'info');
+        }
+
+        // 10. Сохраняем
+        localStorage.setItem('upcrm-inventory', JSON.stringify(cleanInv));
+
+        println('\n=== Итог ===', 'ok');
+        println('Записей в inventory: ' + cleanInv.length, 'ok');
+        const totalQty = cleanInv.reduce((s, i) => s + i.quantity, 0);
+        const totalReserved = cleanInv.reduce((s, i) => s + (i.reserved || 0), 0);
+        const totalSum = cleanInv.reduce((s, i) => s + i.quantity * (i.price || 0), 0);
+        println('  Общий остаток: ' + totalQty + ' шт.', 'info');
+        println('  В резерве: ' + totalReserved + ' шт.', 'info');
+        println('  Сумма по закупочным: ' + totalSum.toLocaleString() + ' ₽', 'info');
+
+        println('\n📋 Перезагрузите CRM (Ctrl+F5) — остатки восстановятся', 'warn');
+        println('⚠️  Проверьте результат: если расхождения — перепроведите документы', 'warn');
+      } catch (e) { println('Ошибка: ' + e.message, 'error'); console.error(e); }
+    }
+  </script>
+</body>
+</html>

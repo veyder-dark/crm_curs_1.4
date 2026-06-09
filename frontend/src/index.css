@@ -1,0 +1,142 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600&display=swap');
+@import url('https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css');
+
+:root {
+  --bg-app: #f5f7fc;
+  --sidebar-bg: #ffffff;
+  --sidebar-border: #eef2f6;
+  --text-primary: #1e293b;
+  --text-secondary: #5b6c85;
+  --text-muted: #94a3b8;
+  --accent-primary: #3b82f6;
+  --accent-soft: #eef4ff;
+  --card-bg: #ffffff;
+  --header-bg: #ffffff;
+  --shadow: 0 8px 20px rgba(0,0,0,0.02), 0 2px 6px rgba(0,0,0,0.03);
+  --hover-bg: #f8fafd;
+  --active-bg: #eef4ff;
+  --icon-color: #64748b;
+  --divider: #e9edf2;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --border-light: #e2e8f0;
+  
+  --text: var(--text-primary);
+  --text-h: var(--text-primary);
+  --bg: var(--bg-app);
+  --border: var(--sidebar-border);
+  --accent: var(--accent-primary);
+}
+
+[data-theme="dark"] {
+  --bg-app: #0b1120;
+  --sidebar-bg: #151e2c;
+  --sidebar-border: #1e293b;
+  --text-primary: #f1f5f9;
+  --text-secondary: #9ab3d0;
+  --text-muted: #5f7d9c;
+  --accent-primary: #3b82f6;
+  --accent-soft: #1e2a4a;
+  --card-bg: #1e293b;
+  --header-bg: #151e2c;
+  --shadow: 0 8px 20px rgba(0,0,0,0.3);
+  --hover-bg: #1e2a3a;
+  --active-bg: #1e3a5f;
+  --icon-color: #90a4c9;
+  --divider: #263449;
+  
+  --text: var(--text-primary);
+  --text-h: var(--text-primary);
+  --bg: var(--bg-app);
+  --border: var(--sidebar-border);
+  --accent: var(--accent-primary);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  margin: 0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+a {
+  color: var(--accent-primary);
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+}
+
+input, select, textarea {
+  font-family: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* Button styles */
+.btn {
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  border: none;
+  transition: all 0.2s;
+  text-decoration: none;
+  display: inline-block;
+}
+
+.btn-primary {
+  background: var(--accent-primary);
+  color: white;
+}
+
+.btn-primary:hover {
+  opacity: 0.9;
+}
+
+.btn-outline {
+  border: 1px solid var(--divider);
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-primary);
+}

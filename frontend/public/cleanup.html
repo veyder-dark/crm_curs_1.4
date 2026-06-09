@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Cleanup Script</title>
+</head>
+<body>
+  <h2>Cleaning up...</h2>
+  <pre id="log"></pre>
+  <script>
+    const log = document.getElementById('log');
+    function println(msg) { log.textContent += msg + '\n'; console.log(msg); }
+
+    const PRODUCT_NAME = 'ОФД Первый 15 мес';
+
+    try {
+      let products = JSON.parse(localStorage.getItem('upcrm-products') || '[]');
+      println('Products count: ' + products.length);
+
+      const idx = products.findIndex(p => p.name === PRODUCT_NAME);
+      if (idx === -1) { println('Product NOT found: ' + PRODUCT_NAME); }
+      else {
+        const prod = products[idx];
+        println('Found product id=' + prod.id + ' name=' + prod.name);
+        products.splice(idx, 1);
+        localStorage.setItem('upcrm-products', JSON.stringify(products));
+        println('Removed from upcrm-products. Remaining: ' + products.length);
+      }
+
+      let spentSerials = JSON.parse(localStorage.getItem('upcrm-spent-serials') || '[]');
+      println('Spent serials count: ' + spentSerials.length);
+      const before = spentSerials.length;
+      spentSerials = spentSerials.filter(s => s.productName !== PRODUCT_NAME);
+      localStorage.setItem('upcrm-spent-serials', JSON.stringify(spentSerials));
+      println('Removed ' + (before - spentSerials.length) + ' spent serials for "' + PRODUCT_NAME + '"');
+
+      let inventory = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+      println('Inventory count: ' + inventory.length);
+      const invBefore = inventory.length;
+      inventory = inventory.filter(i => i.name !== PRODUCT_NAME);
+      localStorage.setItem('upcrm-inventory', JSON.stringify(inventory));
+      println('Removed ' + (invBefore - inventory.length) + ' inventory items for "' + PRODUCT_NAME + '"');
+
+      println('\nDone! Please refresh the page.');
+    } catch(e) {
+      println('Error: ' + e.message);
+    }
+  </script>
+</body>
+</html>

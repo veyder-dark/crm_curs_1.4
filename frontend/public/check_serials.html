@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Очистка кодов</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; background: #1a1a2e; color: #eee; }
+    h2 { color: #e2e8f0; }
+    pre { background: #16213e; padding: 12px; border-radius: 8px; max-height: 400px; overflow-y: auto; white-space: pre-wrap; font-size: 12px; }
+    .ok { color: #4ade80; }
+    .warn { color: #fbbf24; }
+    .error { color: #f87171; }
+    .info { color: #60a5fa; }
+    .done { color: #a78bfa; }
+    button { padding: 10px 20px; border-radius: 8px; border: none; cursor: pointer; margin: 4px; color: white; font-size: 14px; }
+    .btn-clean { background: #ef4444; }
+    .btn-clean:hover { background: #dc2626; }
+    .btn-clean-all { background: #dc2626; font-weight: bold; }
+    .btn-clean-all:hover { background: #b91c1c; }
+    .btn-refresh { background: #3b82f6; }
+    .btn-refresh:hover { background: #2563eb; }
+  </style>
+</head>
+<body>
+  <h2>Проверка и очистка кодов (серийных номеров)</h2>
+  <div id="buttons" style="margin-bottom:12px"></div>
+  <pre id="log"></pre>
+  <script>
+    const log = document.getElementById('log');
+    const btns = document.getElementById('buttons');
+    function println(msg, cls) {
+      const line = document.createElement('div');
+      line.textContent = (cls ? '[' + cls.toUpperCase() + '] ' : '') + msg;
+      if (cls) line.style.color = {ok:'#4ade80',warn:'#fbbf24',error:'#f87171',info:'#60a5fa',done:'#a78bfa'}[cls] || '#eee';
+      log.appendChild(line);
+    }
+
+    let report = {};
+
+    function run() {
+      log.innerHTML = '';
+      btns.innerHTML = '';
+
+      const products = JSON.parse(localStorage.getItem('upcrm-products') || '[]');
+      const inventory = JSON.parse(localStorage.getItem('upcrm-inventory') || '[]');
+      const spentSerials = JSON.parse(localStorage.getItem('upcrm-spent-serials') || '[]');
+      const tasks = JSON.parse(localStorage.getItem('upcrm-tasks') || '[]');
+
+      println('=== Данные ===');
+      println('Products: ' + products.length, 'info');
+      println('Inventory items: ' + inventory.length, 'info');
+      println('Spent serials: ' + spentSerials.length, 'info');
+      println('Tasks: ' + tasks.length, 'info');
+
+      const productIds = new Set(products.map(p => p.id));
+      report = { productIds, products, inventory, spentSerials, tasks, spentOrphaned: [], invOrphanedSerials: [], taskOrphanedSerials: [], invOrphanedItems: [] };
+
+      println('\n=== spent-serials ===');
+      const spentOrphaned = spentSerials.filter(s => !productIds.has(s.productId));
+      report.spentOrphaned = spentOrphaned;
+      println('Всего: ' + spentSerials.length, 'info');
+      println('Orphaned (нет товара): ' + spentOrphaned.length, spentOrphaned.length > 0 ? 'warn' : 'ok');
+      const byProductSpent = {};
+      spentOrphaned.forEach(s => {
+        if (!byProductSpent[s.productName]) byProductSpent[s.productName] = 0;
+        byProductSpent[s.productName]++;
+      });
+      Object.entries(byProductSpent).forEach(([name, cnt]) => println('  ' + name + ': ' + cnt + ' кодов', 'warn'));
+
+      println('\n=== Inventory: серийные номера ===');
+      let totalSerials = 0;
+      const invOrphanedSerials = [];
+      inventory.forEach(inv => {
+        const sns = inv.serialNumbers || [];
+        totalSerials += sns.length;
+        if (sns.length > 0 && !productIds.has(inv.productId)) {
+          invOrphanedSerials.push(inv);
+        }
+      });
+      report.invOrphanedSerials = invOrphanedSerials;
+      println('Всего серийных в inventory: ' + totalSerials, 'info');
+      println('С товарами без номенклатуры: ' + invOrphanedSerials.length, invOrphanedSerials.length > 0 ? 'warn' : 'ok');
+      invOrphanedSerials.slice(0, 10).forEach(i => {
+        println('  ' + i.productName + ' (id=' + i.productId + ') серийных: ' + (i.serialNumbers||[]).length, 'warn');
+      });
+
+      println('\n=== Tasks: серийные номера ===');
+      let taskSerialsTotal = 0;
+      const taskOrphanedSerials = [];
+      tasks.forEach(task => {
+        (task.products || []).forEach(p => {
+          if (p.serialNumbers && p.serialNumbers.length > 0) {
+            taskSerialsTotal += p.serialNumbers.length;
+            if (!productIds.has(p.id)) {
+              taskOrphanedSerials.push({ taskId: task.id, productId: p.id, productName: p.name, sn: p.serialNumbers });
+            }
+          }
+        });
+      });
+      report.taskOrphanedSerials = taskOrphanedSerials;
+      println('Всего серийных в задачах: ' + taskSerialsTotal, 'info');
+      println('Orphaned: ' + taskOrphanedSerials.length, taskOrphanedSerials.length > 0 ? 'warn' : 'ok');
+      taskOrphanedSerials.slice(0, 10).forEach(o => {
+        println('  Task=' + o.taskId + ' | ' + o.productName + ' (' + o.productId + ') | ' + o.sn.length + ' кодов', 'warn');
+      });
+
+      println('\n=== Inventory: orphaned items (нет товара) ===');
+      const invOrphanedItems = inventory.filter(i => !productIds.has(i.productId));
+      report.invOrphanedItems = invOrphanedItems;
+      println('Всего: ' + invOrphanedItems.length, invOrphanedItems.length > 0 ? 'warn' : 'ok');
+      invOrphanedItems.forEach(i => {
+        println('  productId=' + i.productId + ' name=' + i.productName + ' qty=' + i.quantity + ' warehouseId=' + i.warehouseId, 'warn');
+      });
+
+      const totalOrphaned = spentOrphaned.length + invOrphanedSerials.length + taskOrphanedSerials.length + invOrphanedItems.length;
+      println('\n=== ИТОГО orphaned записей: ' + totalOrphaned + ' ===', totalOrphaned > 0 ? 'error' : 'ok');
+
+      if (totalOrphaned > 0) {
+        const b = document.createElement('button');
+        b.className = 'btn-clean-all';
+        b.textContent = 'Очистить ВСЁ (' + totalOrphaned + ')';
+        b.onclick = cleanAll;
+        btns.appendChild(b);
+      }
+
+      const rb = document.createElement('button');
+      rb.className = 'btn-refresh';
+      rb.textContent = 'Обновить';
+      rb.onclick = run;
+      btns.appendChild(rb);
+    }
+
+    function cleanAll() {
+      const { spentSerials, inventory, tasks } = report;
+      const productIds = report.productIds;
+
+      let cleanedSpent = 0;
+      const newSpentSerials = spentSerials.filter(s => {
+        if (!productIds.has(s.productId)) { cleanedSpent++; return false; }
+        return true;
+      });
+
+      let cleanedInvSerials = 0;
+      const newInventory = inventory.map(inv => {
+        if ((inv.serialNumbers || []).length > 0 && !productIds.has(inv.productId)) {
+          cleanedInvSerials += (inv.serialNumbers || []).length;
+          return { ...inv, serialNumbers: [] };
+        }
+        return inv;
+      });
+
+      let cleanedTaskSerials = 0;
+      const newTasks = tasks.map(task => {
+        let changed = false;
+        const newProducts = (task.products || []).map(p => {
+          if ((p.serialNumbers || []).length > 0 && !productIds.has(p.id)) {
+            cleanedTaskSerials += (p.serialNumbers || []).length;
+            changed = true;
+            return { ...p, serialNumbers: [] };
+          }
+          return p;
+        });
+        return changed ? { ...task, products: newProducts } : task;
+      });
+
+      localStorage.setItem('upcrm-spent-serials', JSON.stringify(newSpentSerials));
+      localStorage.setItem('upcrm-inventory', JSON.stringify(newInventory));
+      localStorage.setItem('upcrm-tasks', JSON.stringify(newTasks));
+
+      log.innerHTML = '';
+      println('Очистка завершена!', 'done');
+      println('spent-serials удалено: ' + cleanedSpent, 'warn');
+      println('serialNumbers в inventory очищено: ' + cleanedInvSerials, 'warn');
+      println('serialNumbers в задачах очищено: ' + cleanedTaskSerials, 'warn');
+
+      const rb = document.createElement('button');
+      rb.className = 'btn-refresh';
+      rb.textContent = 'Проверить снова';
+      rb.onclick = run;
+      btns.innerHTML = '';
+      btns.appendChild(rb);
+    }
+
+    run();
+  </script>
+</body>
+</html>
